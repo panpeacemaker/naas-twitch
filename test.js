@@ -25,7 +25,7 @@ function fakeTwitch(calls, reasons, patchStatus) {
     }
     if (url === 'https://miroslavkral.eu/ne') return json({ reason: reasons.shift() });
     if (url.startsWith('https://api.twitch.tv/helix/channels')) {
-      return new Response(patchStatus === 204 ? null : '{"message":\r\n\t"bad request"}', { status: patchStatus });
+      return new Response(patchStatus === 204 ? null : '{"message":\r\n\u0085\u009b\t"bad request"}', { status: patchStatus });
     }
     throw new Error(`unexpected URL in test: ${url}`);
   };

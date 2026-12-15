@@ -20,9 +20,9 @@ async function call(fetchImpl, step, url, options, expected) {
     throw new Error(`${step}: ${err.message}${err.cause?.message ? ` (${err.cause.message})` : ''}`);
   }
   if (res.status !== expected) {
-    // Keep the error on one log line: runs of control characters and
-    // whitespace in the body become a single space.
-    throw new Error(`${step}: HTTP ${res.status} ${body.replace(/[\s\x00-\x1f\x7f]+/g, ' ').slice(0, 300)}`);
+    // Keep the error on one log line: runs of control characters (C0, DEL
+    // and C1) and whitespace in the body become a single space.
+    throw new Error(`${step}: HTTP ${res.status} ${body.replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').slice(0, 300)}`);
   }
   if (!body) return null;
   try {
