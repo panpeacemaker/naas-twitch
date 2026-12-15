@@ -7,6 +7,10 @@ const TITLE_MAX = 140; // Twitch title limit, counted in code points
 const REASON_ATTEMPTS = 3;
 const TIMEOUT_MS = 30 * 1000; // a hung request would block later timer runs
 
+// Keep an error on one log line: runs of control characters (C0, DEL and C1)
+// and whitespace become a single space.
+const oneLine = (s) => s.replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ');
+
 // Run one HTTP request. Fail with the step name, status and body unless the
 // status matches, then return the parsed JSON body (null when empty). Error
 // bodies are safe to print; a successful body is not, it may hold tokens.
@@ -17,12 +21,10 @@ async function call(fetchImpl, step, url, options, expected) {
     body = await res.text();
   } catch (err) {
     // fetch reports network errors as "fetch failed"; the cause says why.
-    throw new Error(`${step}: ${err.message}${err.cause?.message ? ` (${err.cause.message})` : ''}`);
+    throw new Error(`${step}: ${oneLine(err.message)}${err.cause?.message ? ` (${oneLine(err.cause.message)})` : ''}`);
   }
   if (res.status !== expected) {
-    // Keep the error on one log line: runs of control characters (C0, DEL
-    // and C1) and whitespace in the body become a single space.
-    throw new Error(`${step}: HTTP ${res.status} ${body.replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').slice(0, 300)}`);
+    throw new Error(`${step}: HTTP ${res.status} ${oneLine(body).slice(0, 300)}`);
   }
   if (!body) return null;
   try {
@@ -58,7 +60,9 @@ function saveRefreshToken(file, refreshToken) {
   }
 }
 
-const isValidTitle = (s) => typeof s === 'string' && s.length > 0 && [...s].length <= TITLE_MAX;
+// A control character such as an inner newline does not belong in a title.
+const isValidTitle = (s) => typeof s === 'string' && s.length > 0 && [...s].length <= TITLE_MAX
+  && !/[\x00-\x1f\x7f-\x9f]/.test(s);
 
 async function setTwitchTitle(env, fetchImpl) {
   const missing = ['TWITCH_CLIENT_ID', 'TWITCH_CLIENT_SECRET', 'TWITCH_TOKEN_FILE'].filter((name) => !env[name]);
@@ -82,6 +86,14 @@ async function setTwitchTitle(env, fetchImpl) {
   if (typeof stored?.refresh_token !== 'string' || !stored.refresh_token) {
     throw new Error(`token file ${tokenFile} has no refresh_token`);
   }
+  // Check before the refresh: once Twitch rotates the refresh token, a failed
+  // save would lose it.
+  const tokenDir = path.dirname(tokenFile);
+  try {
+    fs.accessSync(tokenDir, fs.constants.W_OK);
+  } catch (err) {
+    throw new Error(`cannot write token directory ${tokenDir}: ${oneLine(err.message)}`);
+  }
 
   // 1. Refresh the access token and store the new refresh token right away:
   // Twitch may rotate it, and a later failure must not lose it.
@@ -95,10 +107,15 @@ async function setTwitchTitle(env, fetchImpl) {
       refresh_token: stored.refresh_token,
     }).toString(),
   }, 200);
-  if (typeof token?.access_token !== 'string' || typeof token.refresh_token !== 'string' || !token.refresh_token) {
-    throw new Error('refresh token: response lacks access_token or refresh_token');
+  if (typeof token?.refresh_token !== 'string' || !token.refresh_token) {
+    throw new Error('refresh token: response has no refresh_token');
   }
   saveRefreshToken(tokenFile, token.refresh_token);
+  // Only printable ASCII: fetch rejects anything else in a header and quotes
+  // the whole value, token included, in its error message.
+  if (typeof token.access_token !== 'string' || !/^[\x21-\x7e]+$/.test(token.access_token)) {
+    throw new Error('refresh token: response has no usable access_token');
+  }
 
   // 2. Validate the access token to learn whose channel it is.
   const user = await call(fetchImpl, 'validate token', 'https://id.twitch.tv/oauth2/validate', {

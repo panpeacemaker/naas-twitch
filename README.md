@@ -7,7 +7,7 @@ Skript `twitch-title.js` nastaví titulek tvého kanálu na Twitchi na náhodnou
 3. stáhne hlášku z API; prázdnou nebo delší než 140 znaků zkusí stáhnout znovu, celkem nejvýš třikrát,
 4. nastaví hlášku jako titulek kanálu a vypíše ji.
 
-Hlášky bere z veřejné instance `https://miroslavkral.eu/ne`. Hlášky i API pocházejí z repozitáře [no-as-a-service](https://github.com/panpeacemaker/no-as-a-service), kde najdeš i návod, jak si API spustit u sebe. Pokud provozuješ vlastní instanci, nasměruj na ni proměnnou `NAAS_URL`, třeba `http://127.0.0.1:3000/ne`. Skript nepotřebuje žádné další závislosti, stačí Node.js 18 nebo novější. Když cokoli selže, skončí s chybovým kódem a systemd běh označí jako neúspěšný.
+Hlášky bere z veřejné instance `https://miroslavkral.eu/ne`. Hlášky i API pocházejí z repozitáře [no-as-a-service](https://github.com/panpeacemaker/no-as-a-service), kde najdeš i návod, jak si API spustit u sebe. Pokud provozuješ vlastní instanci, nasměruj na ni proměnnou `NAAS_URL`, třeba `http://127.0.0.1:3000/ne`. Skript nepotřebuje žádné další závislosti, stačí Node.js 20 nebo novější. Když cokoli selže, skončí s chybovým kódem a systemd běh označí jako neúspěšný.
 
 ## Proměnné prostředí skriptu
 
@@ -22,7 +22,7 @@ Hlášky bere z veřejné instance `https://miroslavkral.eu/ne`. Hlášky i API 
 
 V příkladech nahraď `UZIVATEL` uživatelem, pod kterým skript poběží.
 
-1. Na [dev.twitch.tv/console](https://dev.twitch.tv/console) zaregistruj aplikaci. Jako OAuth Redirect URL zadej `http://localhost:3000` a jako typ klienta zvol `Confidential`. Poznamenej si Client ID a vygeneruj Client Secret.
+1. Na [dev.twitch.tv/console](https://dev.twitch.tv/console) zaregistruj aplikaci. Jako OAuth Redirect URL zadej `http://localhost:8765` a jako typ klienta zvol `Confidential`. Poznamenej si Client ID a vygeneruj Client Secret.
 
 2. Připrav soukromý adresář na token:
 
@@ -45,25 +45,33 @@ V příkladech nahraď `UZIVATEL` uživatelem, pod kterým skript poběží.
 3. Přihlas se v prohlížeči jako majitel kanálu a otevři tuto adresu. `CLIENT_ID` nahraď svým Client ID a `NAHODNY_RETEZEC` libovolným náhodným textem:
 
    ```
-   https://id.twitch.tv/oauth2/authorize?response_type=code&client_id=CLIENT_ID&redirect_uri=http://localhost:3000&scope=channel%3Amanage%3Abroadcast&state=NAHODNY_RETEZEC
+   https://id.twitch.tv/oauth2/authorize?response_type=code&client_id=CLIENT_ID&redirect_uri=http://localhost:8765&scope=channel%3Amanage%3Abroadcast&state=NAHODNY_RETEZEC
    ```
 
-   Po schválení tě Twitch přesměruje na `http://localhost:3000/?code=...&state=...`. Stránka se nejspíš nenačte, to nevadí. Zkontroluj, že `state` v adrese odpovídá tvému řetězci, a zkopíruj hodnotu `code`. Kód platí jen krátce a použít jde jen jednou.
+   Po schválení tě Twitch přesměruje na `http://localhost:8765/?code=...&state=...`. Stránka se nejspíš nenačte, to nevadí. Zkontroluj, že `state` v adrese odpovídá tvému řetězci, a zkopíruj hodnotu `code`. Kód platí jen krátce a použít jde jen jednou.
 
-4. Vyměň kód za tokeny a odpověď ulož rovnou do souboru s tokenem. Client ID a Client Secret si příkaz vezme z `/etc/naas-twitch.env`, takže se Client Secret neobjeví v historii shellu ani v logu sudo. `KOD` nahraď zkopírovaným kódem:
+4. Vyměň kód za tokeny a odpověď ulož rovnou do souboru s tokenem. Client ID a Client Secret si příkaz vezme z `/etc/naas-twitch.env` a Client Secret předá `curl` přes standardní vstup, takže se neobjeví v historii shellu, v logu sudo ani ve výpisu procesů. Samotný `curl` běží pod uživatelem `UZIVATEL`, takže soubor s tokenem rovnou patří jemu. `KOD` nahraď zkopírovaným kódem:
 
    ```bash
-   sudo sh -c 'umask 077 && . /etc/naas-twitch.env && curl -sSf -X POST https://id.twitch.tv/oauth2/token \
+   sudo sh -c 'umask 077 && . /etc/naas-twitch.env && printf %s "$TWITCH_CLIENT_SECRET" |
+     sudo -u UZIVATEL curl -sSf -X POST https://id.twitch.tv/oauth2/token \
      --data-urlencode "client_id=$TWITCH_CLIENT_ID" \
-     --data-urlencode "client_secret=$TWITCH_CLIENT_SECRET" \
+     --data-urlencode client_secret@- \
      --data-urlencode code=KOD \
      --data-urlencode grant_type=authorization_code \
-     --data-urlencode redirect_uri=http://localhost:3000 \
-     -o /var/lib/naas-twitch/token.json &&
-     chown UZIVATEL: /var/lib/naas-twitch/token.json'
+     --data-urlencode redirect_uri=http://localhost:8765 \
+     -o /var/lib/naas-twitch/token.json'
    ```
 
-   Když Twitch kód odmítne, `curl` skončí chybou 22 a nic dalšího se neprovede. Pak zopakuj krok 3, protože kód už nemusí platit.
+   Když Twitch kód odmítne, `curl` skončí s návratovým kódem 22. Nic dalšího se pak neprovede a soubor s tokenem se nezapíše. Obvyklé příčiny jsou prošlý nebo už použitý kód, špatný Client Secret nebo Redirect URL, která se liší od té zaregistrované. Pak zopakuj krok 3.
+
+5. Stáhni kód skriptu do `/opt/naas-twitch`:
+
+   ```bash
+   sudo git clone https://github.com/panpeacemaker/naas-twitch.git /opt/naas-twitch
+   ```
+
+   Skript poběží pod uživatelem `UZIVATEL`, takže ten musí adresář umět číst. Proto kód neleží v domovském adresáři.
 
 ## Spouštění přes systemd
 
@@ -77,12 +85,13 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+TimeoutStartSec=5min
 User=UZIVATEL
 EnvironmentFile=/etc/naas-twitch.env
 Environment=TWITCH_TOKEN_FILE=/var/lib/naas-twitch/token.json
 StateDirectory=naas-twitch
 StateDirectoryMode=0700
-ExecStart=/usr/bin/node /cesta/k/naas-twitch/twitch-title.js
+ExecStart=/usr/bin/node /opt/naas-twitch/twitch-title.js
 ```
 
 `/etc/systemd/system/naas-twitch.timer`:
@@ -106,14 +115,14 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now naas-twitch.timer
 ```
 
-Díky `Persistent=true` zmeškaný běh proběhne hned po startu, když byl stroj v daný čas vypnutý. Když chceš titulek změnit hned a podívat se, jak to dopadlo:
+Když je stroj v šest ráno vypnutý, díky `Persistent=true` se zmeškaný běh spustí hned po startu. Když chceš titulek změnit hned a podívat se, jak to dopadlo:
 
 ```bash
 sudo systemctl start naas-twitch.service
 sudo journalctl -u naas-twitch.service
 ```
 
-Soubor s tokenem skript při každém běhu přepíše, protože Twitch může refresh token vyměnit. Obsah souboru proto nikam nekopíruj a nedávej ho do repozitáře. Kdo má token spolu s Client Secret, může měnit tvůj kanál. Když token přestane platit, třeba po změně hesla nebo odebrání přístupu aplikaci, zopakuj kroky 3 a 4.
+Soubor s tokenem skript při každém běhu přepíše, protože Twitch může refresh token vyměnit. Obsah souboru proto nikam nekopíruj a nedávej ho do repozitáře. Kdo má token spolu s Client Secret, může měnit nastavení tvého kanálu. Když token přestane platit, třeba po změně hesla nebo odebrání přístupu aplikaci, zopakuj kroky 3 a 4.
 
 ## Test
 
