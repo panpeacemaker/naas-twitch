@@ -167,6 +167,44 @@ function fakeTwitch(calls, reasons, patchStatus, { refresh, errorBody } = {}) {
     });
     assert.deepStrictEqual(readToken(), { refresh_token: 'old-refresh' });
 
+    // A refresh error that echoes the request body has the secrets redacted.
+    fs.writeFileSync(tokenFile, JSON.stringify({ refresh_token: 'old-refresh' }));
+    let sentBody;
+    const echoing = fakeTwitch([], [], 204, { refresh: () => new Response(`bad request: ${sentBody}`, { status: 400 }) });
+    await assert.rejects(setTwitchTitle(env, (url, options) => {
+      if (url === 'https://id.twitch.tv/oauth2/token') sentBody = options.body;
+      return echoing(url, options);
+    }), (err) => {
+      assert.strictEqual(err.message, 'refresh token: HTTP 400 bad request: client_id=client-id&client_secret=[redacted]&grant_type=refresh_token&refresh_token=[redacted]');
+      assert.ok(!err.message.includes('client-secret'));
+      assert.ok(!err.message.includes('old-refresh'));
+      return true;
+    });
+    assert.deepStrictEqual(readToken(), { refresh_token: 'old-refresh' });
+
+    // A PATCH error that quotes the new tokens has them redacted.
+    fs.writeFileSync(tokenFile, JSON.stringify({ refresh_token: 'old-refresh' }));
+    const tokenEcho = { errorBody: '{"message":"invalid token new-access","refresh":"new-refresh"}' };
+    await assert.rejects(setTwitchTitle(env, fakeTwitch([], ['Až naprší a uschne.'], 401, tokenEcho)), (err) => {
+      assert.strictEqual(err.message, 'update title: HTTP 401 {"message":"invalid token [redacted]","refresh":"[redacted]"}');
+      assert.ok(!err.message.includes('new-access'));
+      assert.ok(!err.message.includes('new-refresh'));
+      return true;
+    });
+
+    // A network error that quotes a token has it redacted in the message and the cause.
+    fs.writeFileSync(tokenFile, JSON.stringify({ refresh_token: 'old-refresh' }));
+    const fetchToValidate = fakeTwitch([], [], 204);
+    await assert.rejects(setTwitchTitle(env, async (url, options) => {
+      if (url === 'https://id.twitch.tv/oauth2/validate') {
+        throw new Error('fetch failed new-access', { cause: new Error('socket closed new-refresh') });
+      }
+      return fetchToValidate(url, options);
+    }), (err) => {
+      assert.strictEqual(err.message, 'validate token: fetch failed [redacted] (socket closed [redacted])');
+      return true;
+    });
+
     // A token directory without write permission fails before any request.
     // Root ignores the permission, so the case only runs as a normal user.
     if (process.getuid?.() !== 0) {

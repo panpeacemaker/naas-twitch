@@ -11,20 +11,28 @@ const TIMEOUT_MS = 30 * 1000; // a hung request would block later timer runs
 // and whitespace become a single space.
 const oneLine = (s) => s.replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ');
 
+// Replace every known secret with [redacted], longest first so that a secret
+// containing a shorter one is not left half visible. Empty strings are skipped,
+// they would match everywhere.
+const redact = (s, secrets) => secrets.filter((secret) => typeof secret === 'string' && secret)
+  .sort((a, b) => b.length - a.length)
+  .reduce((out, secret) => out.replaceAll(secret, '[redacted]'), s);
+
 // Run one HTTP request. Fail with the step name, status and body unless the
 // status matches, then return the parsed JSON body (null when empty). Error
-// bodies are safe to print; a successful body is not, it may hold tokens.
-async function call(fetchImpl, step, url, options, expected) {
+// bodies are printed with known secrets redacted, in case a server echoes the
+// request; a successful body is never printed, it may hold tokens.
+async function call(fetchImpl, step, url, options, expected, secrets) {
   let res, body;
   try {
     res = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) });
     body = await res.text();
   } catch (err) {
     // fetch reports network errors as "fetch failed"; the cause says why.
-    throw new Error(`${step}: ${oneLine(err.message)}${err.cause?.message ? ` (${oneLine(err.cause.message)})` : ''}`);
+    throw new Error(`${step}: ${oneLine(redact(err.message, secrets))}${err.cause?.message ? ` (${oneLine(redact(err.cause.message, secrets))})` : ''}`);
   }
   if (res.status !== expected) {
-    throw new Error(`${step}: HTTP ${res.status} ${oneLine(body).slice(0, 300)}`);
+    throw new Error(`${step}: HTTP ${res.status} ${oneLine(redact(body, secrets)).slice(0, 300)}`);
   }
   if (!body) return null;
   try {
@@ -94,6 +102,8 @@ async function setTwitchTitle(env, fetchImpl) {
   } catch (err) {
     throw new Error(`cannot write token directory ${tokenDir}: ${oneLine(err.message)}`);
   }
+  // Every secret the process knows, redacted from error messages.
+  const secrets = [env.TWITCH_CLIENT_SECRET, stored.refresh_token];
 
   // 1. Refresh the access token and store the new refresh token right away:
   // Twitch may rotate it, and a later failure must not lose it.
@@ -106,7 +116,7 @@ async function setTwitchTitle(env, fetchImpl) {
       grant_type: 'refresh_token',
       refresh_token: stored.refresh_token,
     }).toString(),
-  }, 200);
+  }, 200, secrets);
   if (typeof token?.refresh_token !== 'string' || !token.refresh_token) {
     throw new Error('refresh token: response has no refresh_token');
   }
@@ -116,11 +126,12 @@ async function setTwitchTitle(env, fetchImpl) {
   if (typeof token.access_token !== 'string' || !/^[\x21-\x7e]+$/.test(token.access_token)) {
     throw new Error('refresh token: response has no usable access_token');
   }
+  secrets.push(token.refresh_token, token.access_token);
 
   // 2. Validate the access token to learn whose channel it is.
   const user = await call(fetchImpl, 'validate token', 'https://id.twitch.tv/oauth2/validate', {
     headers: { Authorization: `OAuth ${token.access_token}` },
-  }, 200);
+  }, 200, secrets);
   if (typeof user?.user_id !== 'string' || !user.user_id) {
     throw new Error('validate token: response lacks user_id');
   }
@@ -128,7 +139,7 @@ async function setTwitchTitle(env, fetchImpl) {
   // 3. Fetch a reason that Twitch accepts as a title.
   let title;
   for (let attempt = 1; attempt <= REASON_ATTEMPTS && !title; attempt++) {
-    const data = await call(fetchImpl, 'fetch reason', naasUrl, {}, 200);
+    const data = await call(fetchImpl, 'fetch reason', naasUrl, {}, 200, secrets);
     const reason = typeof data?.reason === 'string' ? data.reason.trim() : '';
     if (isValidTitle(reason)) title = reason;
   }
@@ -145,7 +156,7 @@ async function setTwitchTitle(env, fetchImpl) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ title }),
-  }, 204);
+  }, 204, secrets);
   return title;
 }
 
