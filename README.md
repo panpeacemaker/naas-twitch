@@ -20,7 +20,13 @@ Hlášky bere z veřejné instance `https://miroslavkral.eu/ne`. Hlášky i API 
 
 ## Jednorázové nastavení
 
-V příkladech nahraď `UZIVATEL` uživatelem, pod kterým skript poběží.
+V příkladech nahraď `UZIVATEL` uživatelem, pod kterým skript poběží. Nejbezpečnější je vlastní systémový uživatel bez hesla a bez shellu:
+
+```bash
+sudo useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin naas-twitch
+```
+
+Za `UZIVATEL` pak všude dosaď `naas-twitch`.
 
 1. Na [dev.twitch.tv/console](https://dev.twitch.tv/console) zaregistruj aplikaci. Jako OAuth Redirect URL zadej `http://localhost:8765` a jako typ klienta zvol `Confidential`. Poznamenej si Client ID a vygeneruj Client Secret.
 
@@ -91,8 +97,37 @@ EnvironmentFile=/etc/naas-twitch.env
 Environment=TWITCH_TOKEN_FILE=/var/lib/naas-twitch/token.json
 StateDirectory=naas-twitch
 StateDirectoryMode=0700
+UMask=0077
 ExecStart=/usr/bin/node /opt/naas-twitch/twitch-title.js
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+PrivateIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
 ```
+
+Druhá část sekce `[Service]` zavírá skript do sandboxu. Skript může číst systém a svůj kód, ale trvale zapisovat smí jen do `/var/lib/naas-twitch`. Kromě toho může zapisovat jen do svého soukromého `/tmp` a do sdíleného `/dev/shm`. Síťová spojení otevírá jen přes IPv4 a IPv6. Nevidí domovské adresáře, cizí procesy ani zařízení a nezíská žádná oprávnění navíc. `MemoryDenyWriteExecute=yes` v seznamu záměrně chybí, protože JIT překladač v Node.js potřebuje paměť, do které lze zapisovat a zároveň z ní spouštět kód. Jak přísný sandbox je, ukáže `systemd-analyze security naas-twitch.service`.
 
 `/etc/systemd/system/naas-twitch.timer`:
 
