@@ -1,0 +1,15 @@
+{
+  "name": "naas-twitch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sets a Twitch channel title once a day to a random Czech reason from a No-as-a-Service instance.",
+  "main": "twitch-title.js",
+  "scripts": {
+    "start": "node twitch-title.js",
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "author": "Miroslav Kral"
+}
