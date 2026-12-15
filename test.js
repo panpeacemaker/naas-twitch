@@ -178,7 +178,8 @@ function fakeTwitch(calls, reasons, patchStatus, { refresh, errorBody } = {}) {
       try {
         calls = [];
         await assert.rejects(setTwitchTitle({ ...env, TWITCH_TOKEN_FILE: lockedFile }, fakeTwitch(calls, [], 204)), (err) => {
-          assert.strictEqual(err.message, `cannot write token directory ${lockedDir}: EACCES: permission denied, access '${lockedDir}'`);
+          // Only the prefix: the rest is Node's own wording, which may change.
+          assert.ok(err.message.startsWith(`cannot write token directory ${lockedDir}: `), err.message);
           return true;
         });
         assert.strictEqual(calls.length, 0);
