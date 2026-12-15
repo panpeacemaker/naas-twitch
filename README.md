@@ -50,7 +50,7 @@ V příkladech nahraď `UZIVATEL` uživatelem, pod kterým skript poběží.
 
    Po schválení tě Twitch přesměruje na `http://localhost:8765/?code=...&state=...`. Stránka se nejspíš nenačte, to nevadí. Zkontroluj, že `state` v adrese odpovídá tvému řetězci, a zkopíruj hodnotu `code`. Kód platí jen krátce a použít jde jen jednou.
 
-4. Vyměň kód za tokeny a odpověď ulož rovnou do souboru s tokenem. Client ID a Client Secret si příkaz vezme z `/etc/naas-twitch.env`. Client Secret pak dostane `curl` rourou uvnitř rootovského shellu, takže se neobjeví v historii shellu, v logu sudo (ani při zapnutém záznamu vstupu a výstupu) ani ve výpisu procesů. Samotný `curl` běží pod uživatelem `UZIVATEL`, takže soubor s tokenem rovnou patří jemu. `KOD` nahraď zkopírovaným kódem:
+4. Vyměň kód za tokeny a odpověď ulož rovnou do souboru s tokenem. Client ID a Client Secret si příkaz vezme z `/etc/naas-twitch.env`. Client Secret pak dostane `curl` rourou uvnitř rootovského shellu, takže se neobjeví v historii shellu, v logu sudo (ani při zapnutém záznamu vstupu a výstupu) ani ve výpisu procesů. Samotný `curl` běží pod uživatelem `UZIVATEL`, takže soubor s tokenem rovnou patří jemu. Závěrečný `chmod` mu nastaví práva `600`, i kdyby `runuser` přes PAM změnil umask. `KOD` nahraď zkopírovaným kódem:
 
    ```bash
    sudo sh -c 'umask 077 && . /etc/naas-twitch.env && printf %s "$TWITCH_CLIENT_SECRET" |
@@ -60,7 +60,7 @@ V příkladech nahraď `UZIVATEL` uživatelem, pod kterým skript poběží.
      --data-urlencode code=KOD \
      --data-urlencode grant_type=authorization_code \
      --data-urlencode redirect_uri=http://localhost:8765 \
-     -o /var/lib/naas-twitch/token.json'
+     -o /var/lib/naas-twitch/token.json && chmod 600 /var/lib/naas-twitch/token.json'
    ```
 
    Když Twitch kód odmítne, `curl` skončí s návratovým kódem 22. Nic dalšího se pak neprovede a soubor s tokenem se nezapíše. Nejdřív oprav příčinu: zkontroluj Client Secret v `/etc/naas-twitch.env` a Redirect URL zaregistrovanou v konzoli Twitche, která musí být přesně `http://localhost:8765`. Potom zopakuj krok 3, protože kód už mohl být použitý nebo mezitím vypršel, a nakonec krok 4.
