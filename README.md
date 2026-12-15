@@ -106,6 +106,7 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
+InaccessiblePaths=/dev/shm
 PrivateUsers=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
@@ -127,7 +128,7 @@ SystemCallFilter=~@privileged @resources
 SystemCallErrorNumber=EPERM
 ```
 
-Druhá část sekce `[Service]` zavírá skript do sandboxu. Skript může číst systém a svůj kód, ale trvale zapisovat smí jen do `/var/lib/naas-twitch`. Kromě toho může zapisovat jen do svého soukromého `/tmp` a do sdíleného `/dev/shm`. Síťová spojení otevírá jen přes IPv4 a IPv6. Nevidí domovské adresáře, cizí procesy ani zařízení a nezíská žádná oprávnění navíc. `MemoryDenyWriteExecute=yes` v seznamu záměrně chybí, protože JIT překladač v Node.js potřebuje paměť, do které lze zapisovat a zároveň z ní spouštět kód. Jak přísný sandbox je, ukáže `systemd-analyze security naas-twitch.service`.
+Druhá část sekce `[Service]` zavírá skript do sandboxu. Skript může číst systém a svůj kód, ale trvale zapisovat smí jen do `/var/lib/naas-twitch`. Dočasné soubory může zapisovat do soukromých adresářů `/tmp` a `/var/tmp`. Síťová spojení otevírá jen přes IPv4 a IPv6. Nevidí domovské adresáře, sdílenou paměť `/dev/shm`, cizí procesy ani zařízení a nezíská žádná oprávnění navíc. `MemoryDenyWriteExecute=yes` v seznamu záměrně chybí, protože JIT překladač v Node.js potřebuje paměť, do které lze zapisovat a zároveň z ní spouštět kód. Jak přísný sandbox je, ukáže `systemd-analyze security naas-twitch.service`.
 
 `/etc/systemd/system/naas-twitch.timer`:
 
